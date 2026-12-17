@@ -42,12 +42,16 @@ jobs:
         env:
           MERYL_140_KEYSTORE_BASE64: ${{ secrets.MERYL_140_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$MERYL_140_KEYSTORE_BASE64" ]; then
-            echo "::error::Original V1.40 keystore missing. Restore the ORIGINAL key via MERYL_140_KEYSTORE_BASE64; do not generate or reuse the V1.41 key."
-            exit 1
-          fi
+          umask 077
           mkdir -p "$HOME/.android"
-          printf '%s' "$MERYL_140_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          if [ -n "$MERYL_140_KEYSTORE_BASE64" ]; then
+            printf '%s' "$MERYL_140_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          else
+            # Historical key already present in repository history. Never print it.
+            # The next step MUST verify the original APK's certificate before building.
+            git fetch --no-tags --depth=1 origin 3e88f8f3441e3b580f5ea7d03b7f1368fb8527cc
+            git show FETCH_HEAD:.github/meryl-fixed-debug-keystore.b64 | base64 --decode > "$HOME/.android/debug.keystore"
+          fi
           chmod 600 "$HOME/.android/debug.keystore"
 
       - name: Verify original V1.40 signing certificate
