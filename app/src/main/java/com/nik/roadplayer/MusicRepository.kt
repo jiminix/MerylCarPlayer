@@ -193,6 +193,7 @@ class MusicRepository(private val context: Context) {
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.RELATIVE_PATH,
             MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.SIZE
         )
 
@@ -283,6 +284,7 @@ class MusicRepository(private val context: Context) {
 
                     trackIndex[cacheKey] = CachedIndexedTrack(
                         dateModified = dateModified,
+                        dateAdded = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)),
                         fileSize = fileSize,
                         displayName = displayName,
                         track = track,
@@ -680,6 +682,7 @@ class MusicRepository(private val context: Context) {
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.RELATIVE_PATH,
             MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.SIZE
         )
         val baseSelection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
@@ -805,6 +808,7 @@ class MusicRepository(private val context: Context) {
 
                     trackIndex[cacheKey] = CachedIndexedTrack(
                         dateModified = dateModified,
+                        dateAdded = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)),
                         fileSize = fileSize,
                         displayName = displayName,
                         track = track,
@@ -877,6 +881,7 @@ class MusicRepository(private val context: Context) {
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.RELATIVE_PATH,
             MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.SIZE
         )
 
@@ -891,6 +896,7 @@ class MusicRepository(private val context: Context) {
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.RELATIVE_PATH,
             MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.SIZE
         )
 
@@ -1102,6 +1108,7 @@ class MusicRepository(private val context: Context) {
                         trackIndex[cacheKey] = CachedIndexedTrack(
                             // Marque un morceau non enrichi pour le prochain scan manuel.
                             dateModified = if (fastMetadataOnly && cachedTags == null) Long.MIN_VALUE else dateModified,
+                            dateAdded = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)),
                             fileSize = fileSize,
                             displayName = displayName,
                             track = track,
@@ -1161,43 +1168,42 @@ class MusicRepository(private val context: Context) {
         result
     }
 
-    // Compare physical album folders rather than tag-derived keys: editing tags,
-    // hiding, merging or sorting albums must not create a new copy batch.
-    private fun recentFolderKey(track: Track): String {
-        val folder = albumFolderIdentity(track.relativePath)
-        if (folder.isBlank()) return ""
-        val volume = track.uri.pathSegments.firstOrNull().orEmpty()
-        return "$volume|$folder"
-    }
-
+    // Upgrade old cache in place: query MediaStore's insertion dates, not the
+    // audio files or their release dates. Existing playlists and tags are untouched.
     @Synchronized
-    private fun rememberLatestAlbumBatch(taggedTracks: List<TaggedTrack>): Set<String> {
-        val prefs = context.getSharedPreferences("roadplayer_recent_albums_v1", Context.MODE_PRIVATE)
-        val current = taggedTracks.map { recentFolderKey(it.track) }
-            .filter { it.isNotBlank() }.toSet()
-        val previousBatch = prefs.getStringSet("latest_batch", emptySet()).orEmpty().toSet()
-        // An unavailable or empty SD must not erase the last successful batch.
-        if (current.isEmpty()) return previousBatch
-        val known = prefs.getStringSet("known_folders", emptySet()).orEmpty().toSet()
-        if (!prefs.getBoolean("initialized", false)) {
-            // Existing cached albums form the baseline after an app update.
-            prefs.edit().putStringSet("known_folders", current)
-                .putBoolean("initialized", true).apply()
-            return emptySet()
+    private fun fillMissingAlbumAddedDates() {
+        val missingVolumes = trackIndex.entries.asSequence()
+            .filter { it.value.dateAdded <= 0L }
+            .map { it.key.substringBefore(':') }
+            .toSet()
+        if (missingVolumes.isEmpty()) return
+        val volumes = runCatching { MediaStore.getExternalVolumeNames(context) }
+            .getOrDefault(emptySet())
+        var changed = false
+        for (volume in missingVolumes.intersect(volumes)) {
+            runCatching {
+                val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATE_ADDED)
+                val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
+                context.contentResolver.query(
+                    MediaStore.Audio.Media.getContentUri(volume),
+                    projection, selection, arrayOf("Music/%"), null
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val key = "$volume:${cursor.getLong(0)}"
+                        val added = cursor.getLong(1)
+                        val cached = trackIndex[key] ?: continue
+                        if (cached.dateAdded <= 0L && added > 0L) {
+                            if (trackIndex.replace(key, cached, cached.copy(dateAdded = added))) changed = true
+                        }
+                    }
+                }
+            }
         }
-        val added = current - known
-        val activeVolumes = current.map { it.substringBefore('|') }.toSet()
-        val nextKnown = current + known.filter { it.substringBefore('|') !in activeVolumes }
-        val nextBatch = if (added.isNotEmpty()) added else previousBatch
-        if (nextKnown != known || nextBatch != previousBatch) {
-            prefs.edit().putStringSet("known_folders", nextKnown)
-                .putStringSet("latest_batch", nextBatch).apply()
-        }
-        return nextBatch
+        if (changed) saveTrackIndex()
     }
 
     private fun buildAlbumsFromTaggedTracks(taggedTracks: List<TaggedTrack>): List<Album> {
-        val latestBatch = rememberLatestAlbumBatch(taggedTracks)
+        fillMissingAlbumAddedDates()
         val baseAlbums = taggedTracks
             .groupBy { "${it.groupAlbumTitle}|${it.groupIdentity}" }
             .map { (key, items) ->
@@ -1253,11 +1259,24 @@ class MusicRepository(private val context: Context) {
             }
             .filterNot { isAlbumHidden(it.key) }
 
-        return applyAlbumMerges(baseAlbums)
+        val visibleAlbums = applyAlbumMerges(baseAlbums)
             .filterNot { isAlbumHidden(it.key) }
-            .map { album ->
-                album.copy(recentlyAdded = album.tracks.any { recentFolderKey(it) in latestBatch })
-            }
+        // Exactly the 20 most recently added visible albums, including albums
+        // already on the SD card at the time of this update. Do not rank by
+        // release year or tag edits. For an album use its latest indexed track.
+        val additionDates = trackIndex.values.associateBy { it.track.uri }
+        fun addedDate(album: Album): Long = album.tracks.asSequence()
+            .mapNotNull { additionDates[it.uri] }
+            .map { if (it.dateAdded > 0L) it.dateAdded else it.dateModified.coerceAtLeast(0L) }
+            .maxOrNull() ?: 0L
+        val latestKeys = visibleAlbums
+            .sortedWith(compareByDescending<Album> { addedDate(it) }
+                .thenByDescending { album -> album.tracks.maxOfOrNull { it.id } ?: 0L }
+                .thenBy { it.key })
+            .take(20)
+            .mapTo(hashSetOf()) { it.key }
+        return visibleAlbums
+            .map { album -> album.copy(recentlyAdded = album.key in latestKeys) }
             .sortedWith(
                 compareBy<Album> { normalizeKey(it.title) }
                     .thenBy { normalizeKey(it.artist) }
@@ -2219,6 +2238,7 @@ class MusicRepository(private val context: Context) {
                         key,
                         CachedIndexedTrack(
                             dateModified = obj.optLong("dateModified", Long.MIN_VALUE),
+                            dateAdded = obj.optLong("dateAdded", 0L),
                             fileSize = obj.optLong("fileSize", Long.MIN_VALUE),
                             displayName = obj.optString("displayName", ""),
                             track = track,
@@ -2256,6 +2276,7 @@ class MusicRepository(private val context: Context) {
                     key,
                     JSONObject().apply {
                         put("dateModified", entry.dateModified)
+                        put("dateAdded", entry.dateAdded)
                         put("fileSize", entry.fileSize)
                         put("displayName", entry.displayName)
                         put("groupAlbumTitle", entry.groupAlbumTitle)
@@ -3106,6 +3127,7 @@ class MusicRepository(private val context: Context) {
 
     private data class CachedIndexedTrack(
         val dateModified: Long,
+        val dateAdded: Long = 0L,
         val fileSize: Long,
         val displayName: String,
         val track: Track,

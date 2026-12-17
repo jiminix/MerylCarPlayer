@@ -83,14 +83,14 @@ jobs:
           SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           "$SDK_ROOT/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/meryl-apk-cert.txt
           grep -qi '09709d467e5357c558839227131a2475628233d510f47118b5a687f2dfcd437f' /tmp/meryl-apk-cert.txt
-          "$SDK_ROOT/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.nik.roadplayer.audio.v140' versionCode='141' versionName='1.40.1'"
+          "$SDK_ROOT/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.nik.roadplayer.audio.v140' versionCode='142' versionName='1.40.2'"
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk "MerylCarAudio-Plus-1.40.1.apk"
+        run: cp app/build/outputs/apk/debug/app-debug.apk "MerylCarAudio-Plus-1.40.2.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MerylCarAudio-Plus-1.40.1
-          path: "MerylCarAudio-Plus-1.40.1.apk"
+          name: MerylCarAudio-Plus-1.40.2
+          path: "MerylCarAudio-Plus-1.40.2.apk"
           if-no-files-found: error

@@ -281,7 +281,7 @@ private fun MerylCarPlayerApp() {
             Column(
                 modifier = Modifier.fillMaxSize().background(Color(0xFF202830))
             ) {
-                PlayerHeader(version = "V1.40.1")
+                PlayerHeader(version = "V1.40.2")
                 StartupLoadingBar(progress = startupProgress)
             }
         }
@@ -602,7 +602,7 @@ private fun MerylCarPlayerContent(repository: MusicRepository) {
                 .background(Color(0xFF202830))
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            PlayerHeader(version = "V1.40.1", miniStudio = studioOpen, onMiniStudioBack = { studioOpen = false })
+            PlayerHeader(version = "V1.40.2", miniStudio = studioOpen, onMiniStudioBack = { studioOpen = false })
             if (studioOpen) GeneralBackupButton()
 
         if (studioOpen) {

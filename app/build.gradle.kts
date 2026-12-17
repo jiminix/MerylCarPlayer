@@ -12,8 +12,8 @@ android {
         applicationId = "com.nik.roadplayer.audio.v140"
         minSdk = 29
         targetSdk = 36
-        versionCode = 141
-        versionName = "1.40.1"
+        versionCode = 142
+        versionName = "1.40.2"
     }
 
     signingConfigs {
