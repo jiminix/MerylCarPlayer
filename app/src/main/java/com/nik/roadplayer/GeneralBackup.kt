@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,6 +25,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -120,7 +124,26 @@ private object MerylBackup {
 fun GeneralBackupButton() {
     val context = LocalContext.current
     var show by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf(MerylRestore.lastResult(context)) }
+    var busy by remember { mutableStateOf(false) }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !busy) {
+            busy = true
+            status = "Préparation de la restauration…"
+            scope.launch {
+                try {
+                    val count = withContext(Dispatchers.IO) { MerylRestore.stage(context, uri) }
+                    status = "$count fichiers prêts. Dans Paramètres Android > Applications > Meryl Car Audio +, force l’arrêt puis ouvre l’application pour terminer la restauration."
+                } catch (e: Exception) {
+                    status = "Restauration impossible : ${e.message}"
+                } finally {
+                    busy = false
+                    show = true
+                }
+            }
+        }
+    }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) status = runCatching { "Sauvegarde créée : ${MerylBackup.export(context, uri)} fichiers" }
             .getOrElse { "Erreur export : ${it.message}" }
@@ -136,9 +159,9 @@ fun GeneralBackupButton() {
             "Projet Studio importé : " + MerylBackup.importStudioProject(context, uri) + " fichiers"
         }.getOrElse { "Erreur import Studio : " + it.message }
     }
-    Button(onClick = { show = true }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA726), contentColor = Color(0xFF202830)), modifier = Modifier.height(36.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("Sauv. / Import", fontSize = 10.sp, maxLines = 1) }
+    Button(onClick = { show = true }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA726), contentColor = Color(0xFF202830)), modifier = Modifier.height(36.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("Sauv. / Import", fontSize = 10.sp, maxLines = 1) }
     if (show) AlertDialog(
-        onDismissRequest = { show = false },
+        onDismissRequest = { if (!busy) show = false },
         title = { Text("Sauvegarde générale") },
         text = {
             Column {
@@ -146,6 +169,8 @@ fun GeneralBackupButton() {
                 Button(onClick = { show = false; export.launch("MerylCarAudio-sauvegarde.zip") }) { Text("Exporter tout (ZIP)") }
                 Button(onClick = { show = false; import.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Importer un ZIP") }
                 Button(onClick = { show = false; studioImport.launch(arrayOf("application/zip")) }) { Text("Importer ancien projet Studio (ZIP)") }
+                Text("Migration V1.40 : restaure les fichiers et réglages du ZIP à la place de ceux de cette nouvelle application. Une copie de sécurité des données précédentes reste sur le téléphone. Les autres applications ne sont pas modifiées.", modifier = Modifier.padding(top = 8.dp))
+                Button(enabled = !busy, onClick = { show = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Restaurer la sauvegarde V1.40") }
                 if (status.isNotEmpty()) Text(status, modifier = Modifier.padding(top = 8.dp))
             }
         },

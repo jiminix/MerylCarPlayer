@@ -9,7 +9,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nik.roadplayer.parallel"
+        applicationId = "com.nik.roadplayer.audio.v140"
         minSdk = 29
         targetSdk = 36
         versionCode = 141

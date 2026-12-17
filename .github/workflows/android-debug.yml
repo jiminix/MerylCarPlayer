@@ -1,14 +1,14 @@
-name: Build Meryl Car Audio APK
+name: Build Meryl Car Audio Plus APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, fix/studio-save-mediastore, restore/studio-v139-youtube, feature/caraudio-v140-recent-albums ]
+    branches: [ feature/caraudio-v140-recent-albums ]
 
 jobs:
   build:
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,45 +29,33 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Restore fixed Android debug signing key
-        id: signing-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: merylcarplayer-debug-signing-v1
-
-      - name: Restore original V1.40 signing key from permanent secret if cache is missing
-        if: steps.signing-cache.outputs.cache-hit != 'true'
+      - name: Restore permanent Meryl signing key from GitHub secret
         shell: bash
         env:
-          MERYL_140_KEYSTORE_BASE64: ${{ secrets.MERYL_140_KEYSTORE_BASE64 }}
+          MERYL_141_KEYSTORE_BASE64: ${{ secrets.MERYL_141_KEYSTORE_BASE64 }}
         run: |
-          umask 077
-          mkdir -p "$HOME/.android"
-          if [ -n "$MERYL_140_KEYSTORE_BASE64" ]; then
-            printf '%s' "$MERYL_140_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
-          else
-            # Historical key already present in repository history. Never print it.
-            # The next step MUST verify the original APK's certificate before building.
-            git fetch --no-tags --depth=1 origin 3e88f8f3441e3b580f5ea7d03b7f1368fb8527cc
-            git show FETCH_HEAD:.github/meryl-fixed-debug-keystore.b64 | base64 --decode > "$HOME/.android/debug.keystore"
+          if [ -z "$MERYL_141_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing MERYL_141_KEYSTORE_BASE64. No APK will be built with a new signature."
+            exit 1
           fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$MERYL_141_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
           chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
 
-      - name: Verify original V1.40 signing certificate
+      - name: Verify permanent signing certificate
         shell: bash
         run: |
           cert_file="$(mktemp)"
           trap 'rm -f "$cert_file"' EXIT
           keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -file "$cert_file"
           actual="$(sha256sum "$cert_file" | cut -d ' ' -f1 | tr '[:lower:]' '[:upper:]')"
-          expected="F432FDDC6B0231866944648C2C2050E7BEB301BCCB782C1432C88BA4D843E472"
-          echo "Recovered certificate SHA-256: $actual"
+          expected="09709D467E5357C558839227131A2475628233D510F47118B5A687F2DFCD437F"
           if [ "$actual" != "$expected" ]; then
-            echo "::error::V1.40 signing certificate mismatch. Refusing incompatible APK."
+            echo "::error::Signing certificate mismatch for Meryl Car Audio +. Refusing build."
             exit 1
           fi
-          echo "Original V1.40 certificate verified."
+          echo "Permanent Meryl certificate verified: $actual"
 
       - name: Normalize legacy drawable filenames before Android resource merge
         shell: bash
@@ -75,7 +63,7 @@ jobs:
           for old in "Bando haut.png" "Bando Appli_20261011_001040_0000.png"; do
             file="app/src/main/res/drawable/$old"
             if [ -f "$file" ]; then
-              new="$(printf '%s' "$old" | tr '[:upper:] ' '[:lower:]_')"
+              new="$(printf '%s' "$old" | tr '[:upper:] ' '[:lower:]_' )"
               mv "$file" "app/src/main/res/drawable/$new"
             fi
           done
@@ -88,12 +76,21 @@ jobs:
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
 
+      - name: Verify APK signature and independent application ID
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          "$SDK_ROOT/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/meryl-apk-cert.txt
+          grep -qi '09709d467e5357c558839227131a2475628233d510f47118b5a687f2dfcd437f' /tmp/meryl-apk-cert.txt
+          "$SDK_ROOT/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.nik.roadplayer.audio.v140' versionCode='141' versionName='1.40.1'"
+
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk "Meryl Car Audio V1.40.1.apk"
+        run: cp app/build/outputs/apk/debug/app-debug.apk "MerylCarAudio-Plus-1.40.1.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Meryl Car Audio V1.40.1
-          path: "Meryl Car Audio V1.40.1.apk"
+          name: MerylCarAudio-Plus-1.40.1
+          path: "MerylCarAudio-Plus-1.40.1.apk"
           if-no-files-found: error
