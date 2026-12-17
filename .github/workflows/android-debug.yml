@@ -50,10 +50,16 @@ jobs:
           printf '%s' "$MERYL_140_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
           chmod 600 "$HOME/.android/debug.keystore"
 
-      - name: Verify signing key
+      - name: Verify original V1.40 signing certificate
         shell: bash
         run: |
-          keytool -list             -keystore "$HOME/.android/debug.keystore"             -storepass android             -alias androiddebugkey >/dev/null
+          actual="$(LC_ALL=C keytool -J-Duser.language=en -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sed -n 's/.*SHA256: //p' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          expected="F432FDDC6B0231866944648C2C2050E7BEB301BCCB782C1432C88BA4D843E472"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::V1.40 signing certificate mismatch. Refusing incompatible APK."
+            exit 1
+          fi
+          echo "Original V1.40 certificate verified."
 
       - name: Normalize legacy drawable filenames before Android resource merge
         shell: bash
