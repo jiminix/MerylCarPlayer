@@ -57,8 +57,12 @@ jobs:
       - name: Verify original V1.40 signing certificate
         shell: bash
         run: |
-          actual="$(LC_ALL=C keytool -J-Duser.language=en -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sed -n 's/.*SHA256: //p' | head -n1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          cert_file="$(mktemp)"
+          trap 'rm -f "$cert_file"' EXIT
+          keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -file "$cert_file"
+          actual="$(sha256sum "$cert_file" | cut -d ' ' -f1 | tr '[:lower:]' '[:upper:]')"
           expected="F432FDDC6B0231866944648C2C2050E7BEB301BCCB782C1432C88BA4D843E472"
+          echo "Recovered certificate SHA-256: $actual"
           if [ "$actual" != "$expected" ]; then
             echo "::error::V1.40 signing certificate mismatch. Refusing incompatible APK."
             exit 1
