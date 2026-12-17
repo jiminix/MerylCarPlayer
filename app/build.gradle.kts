@@ -12,8 +12,8 @@ android {
         applicationId = "com.nik.roadplayer.parallel"
         minSdk = 29
         targetSdk = 36
-        versionCode = 140
-        versionName = "1.40 parallèle"
+        versionCode = 141
+        versionName = "1.40.1"
     }
 
     signingConfigs {

@@ -1161,7 +1161,43 @@ class MusicRepository(private val context: Context) {
         result
     }
 
+    // Compare physical album folders rather than tag-derived keys: editing tags,
+    // hiding, merging or sorting albums must not create a new copy batch.
+    private fun recentFolderKey(track: Track): String {
+        val folder = albumFolderIdentity(track.relativePath)
+        if (folder.isBlank()) return ""
+        val volume = track.uri.pathSegments.firstOrNull().orEmpty()
+        return "$volume|$folder"
+    }
+
+    @Synchronized
+    private fun rememberLatestAlbumBatch(taggedTracks: List<TaggedTrack>): Set<String> {
+        val prefs = context.getSharedPreferences("roadplayer_recent_albums_v1", Context.MODE_PRIVATE)
+        val current = taggedTracks.map { recentFolderKey(it.track) }
+            .filter { it.isNotBlank() }.toSet()
+        val previousBatch = prefs.getStringSet("latest_batch", emptySet()).orEmpty().toSet()
+        // An unavailable or empty SD must not erase the last successful batch.
+        if (current.isEmpty()) return previousBatch
+        val known = prefs.getStringSet("known_folders", emptySet()).orEmpty().toSet()
+        if (!prefs.getBoolean("initialized", false)) {
+            // Existing cached albums form the baseline after an app update.
+            prefs.edit().putStringSet("known_folders", current)
+                .putBoolean("initialized", true).apply()
+            return emptySet()
+        }
+        val added = current - known
+        val activeVolumes = current.map { it.substringBefore('|') }.toSet()
+        val nextKnown = current + known.filter { it.substringBefore('|') !in activeVolumes }
+        val nextBatch = if (added.isNotEmpty()) added else previousBatch
+        if (nextKnown != known || nextBatch != previousBatch) {
+            prefs.edit().putStringSet("known_folders", nextKnown)
+                .putStringSet("latest_batch", nextBatch).apply()
+        }
+        return nextBatch
+    }
+
     private fun buildAlbumsFromTaggedTracks(taggedTracks: List<TaggedTrack>): List<Album> {
+        val latestBatch = rememberLatestAlbumBatch(taggedTracks)
         val baseAlbums = taggedTracks
             .groupBy { "${it.groupAlbumTitle}|${it.groupIdentity}" }
             .map { (key, items) ->
@@ -1219,6 +1255,9 @@ class MusicRepository(private val context: Context) {
 
         return applyAlbumMerges(baseAlbums)
             .filterNot { isAlbumHidden(it.key) }
+            .map { album ->
+                album.copy(recentlyAdded = album.tracks.any { recentFolderKey(it) in latestBatch })
+            }
             .sortedWith(
                 compareBy<Album> { normalizeKey(it.title) }
                     .thenBy { normalizeKey(it.artist) }

@@ -26,7 +26,8 @@ data class Album(
     val tracks: List<Track>,
     val releaseDate: String = "",
     val genre: String = "",
-    val sourceAlbumKeys: List<String> = emptyList()
+    val sourceAlbumKeys: List<String> = emptyList(),
+    val recentlyAdded: Boolean = false
 )
 
 

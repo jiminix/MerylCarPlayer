@@ -281,7 +281,7 @@ private fun MerylCarPlayerApp() {
             Column(
                 modifier = Modifier.fillMaxSize().background(Color(0xFF202830))
             ) {
-                PlayerHeader(version = "V1.40")
+                PlayerHeader(version = "V1.40.1")
                 StartupLoadingBar(progress = startupProgress)
             }
         }
@@ -602,7 +602,7 @@ private fun MerylCarPlayerContent(repository: MusicRepository) {
                 .background(Color(0xFF202830))
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            PlayerHeader(version = "V1.40", miniStudio = studioOpen, onMiniStudioBack = { studioOpen = false })
+            PlayerHeader(version = "V1.40.1", miniStudio = studioOpen, onMiniStudioBack = { studioOpen = false })
             if (studioOpen) GeneralBackupButton()
 
         if (studioOpen) {
@@ -2247,7 +2247,7 @@ private fun AlbumGrid(
 
     val artistRepresentatives = remember(artistGroups) {
         artistGroups.mapNotNull { (artist, artistAlbums) ->
-            artistAlbums.firstOrNull()?.let { album -> artist to album }
+            (artistAlbums.firstOrNull { it.recentlyAdded } ?: artistAlbums.firstOrNull())?.let { album -> artist to album }
         }
     }
 
@@ -2353,7 +2353,8 @@ private fun AlbumGrid(
                     }
                 }
                 groupedArtists.forEach { (artist, artistAlbums) ->
-                    val representativeAlbum = artistAlbums.first()
+                    // Keep the artist grouping, but surface a newly copied cover if present.
+                    val representativeAlbum = artistAlbums.firstOrNull { it.recentlyAdded } ?: artistAlbums.first()
                     item(
                         key = "artist-" + representativeAlbum.key,
                         span = { GridItemSpan(1) }
@@ -2838,7 +2839,9 @@ private fun AlbumCover(
         } else {
             Text("♪", fontSize = if (compact) 25.sp else 52.sp, color = Color(0xFF666666))
         }
-
+        if (album.recentlyAdded) {
+            Box(Modifier.matchParentSize().border(3.dp, Color(0xFFFF3131)))
+        }
     }
 }
 
